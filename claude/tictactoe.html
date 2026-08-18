@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tic-Tac-Toe</title>
+<style>
+  :root {
+    --bg: #12141c;
+    --panel: #1b1e2b;
+    --line: #2e3346;
+    --text: #e8eaf2;
+    --muted: #8b91a8;
+    --x: #56b6ff;
+    --o: #ff7a90;
+    --win: #3ddc97;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  .app { width: min(92vw, 420px); padding: 24px 0; }
+  h1 { font-size: 22px; font-weight: 600; letter-spacing: .02em; margin: 0 0 16px; text-align: center; }
+
+  .modes { display: flex; gap: 6px; background: var(--panel); padding: 5px; border-radius: 12px; margin-bottom: 14px; }
+  .modes button {
+    flex: 1; padding: 9px 4px; border: 0; border-radius: 8px; cursor: pointer;
+    background: transparent; color: var(--muted); font: inherit; font-size: 13px;
+    transition: background .15s, color .15s;
+  }
+  .modes button:hover { color: var(--text); }
+  .modes button[aria-pressed="true"] { background: var(--line); color: var(--text); }
+
+  .status { text-align: center; font-size: 15px; min-height: 24px; margin-bottom: 14px; color: var(--muted); }
+  .status b { color: var(--text); }
+
+  .board {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    aspect-ratio: 1; margin-bottom: 16px;
+  }
+  .cell {
+    border: 0; border-radius: 14px; background: var(--panel); cursor: pointer;
+    font-size: clamp(38px, 13vw, 62px); font-weight: 300; line-height: 1;
+    color: var(--text); font-family: inherit;
+    display: flex; align-items: center; justify-content: center;
+    transition: background .15s, transform .08s;
+  }
+  .cell:hover:not(:disabled) { background: var(--line); }
+  .cell:active:not(:disabled) { transform: scale(.97); }
+  .cell:disabled { cursor: default; }
+  .cell.x { color: var(--x); }
+  .cell.o { color: var(--o); }
+  .cell.win { background: color-mix(in srgb, var(--win) 22%, var(--panel)); color: var(--win); }
+  .cell:focus-visible { outline: 2px solid var(--x); outline-offset: 2px; }
+
+  .score {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    text-align: center; margin-bottom: 14px;
+  }
+  .score div { background: var(--panel); border-radius: 10px; padding: 9px 4px; }
+  .score span { display: block; font-size: 11px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+  .score strong { font-size: 19px; font-weight: 600; }
+
+  .reset {
+    width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 10px;
+    background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer;
+    transition: color .15s, border-color .15s;
+  }
+  .reset:hover { color: var(--text); border-color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>Tic-Tac-Toe</h1>
+
+  <div class="modes" role="group" aria-label="Game mode">
+    <button data-mode="human">2 Players</button>
+    <button data-mode="easy">vs Easy</button>
+    <button data-mode="hard" aria-pressed="true">vs Unbeatable</button>
+  </div>
+
+  <p class="status" id="status"></p>
+
+  <div class="board" id="board" role="grid" aria-label="Tic-tac-toe board"></div>
+
+  <div class="score">
+    <div><span>X</span><strong id="sx">0</strong></div>
+    <div><span>Draw</span><strong id="sd">0</strong></div>
+    <div><span>O</span><strong id="so">0</strong></div>
+  </div>
+
+  <button class="reset" id="reset">Reset scores</button>
+</div>
+
+<script>
+const LINES = [
+  [0,1,2],[3,4,5],[6,7,8],
+  [0,3,6],[1,4,7],[2,5,8],
+  [0,4,8],[2,4,6]
+];
+
+const boardEl  = document.getElementById('board');
+const statusEl = document.getElementById('status');
+const scoreEls = { X: document.getElementById('sx'), O: document.getElementById('so'), D: document.getElementById('sd') };
+
+let board, turn, over, mode = 'hard';
+const score = { X: 0, O: 0, D: 0 };
+
+const cells = Array.from({ length: 9 }, (_, i) => {
+  const b = document.createElement('button');
+  b.className = 'cell';
+  b.setAttribute('role', 'gridcell');
+  b.setAttribute('aria-label', 'Cell ' + (i + 1));
+  b.addEventListener('click', () => play(i));
+  boardEl.appendChild(b);
+  return b;
+});
+
+function winner(b) {
+  for (const [a, c, d] of LINES) {
+    if (b[a] && b[a] === b[c] && b[a] === b[d]) return { player: b[a], line: [a, c, d] };
+  }
+  return b.includes('') ? null : { player: 'D', line: [] };
+}
+
+/** Minimax with depth preference so the AI wins fast and stalls losses. */
+function minimax(b, player, ai, depth) {
+  const w = winner(b);
+  if (w) return w.player === ai ? 10 - depth : w.player === 'D' ? 0 : depth - 10;
+
+  const scores = [];
+  for (let i = 0; i < 9; i++) {
+    if (b[i]) continue;
+    b[i] = player;
+    scores.push([minimax(b, player === 'X' ? 'O' : 'X', ai, depth + 1), i]);
+    b[i] = '';
+  }
+  return player === ai
+    ? Math.max(...scores.map(s => s[0]))
+    : Math.min(...scores.map(s => s[0]));
+}
+
+function bestMove(b, ai) {
+  let best = -Infinity, move = -1;
+  for (let i = 0; i < 9; i++) {
+    if (b[i]) continue;
+    b[i] = ai;
+    const v = minimax(b, ai === 'X' ? 'O' : 'X', ai, 0);
+    b[i] = '';
+    if (v > best) { best = v; move = i; }
+  }
+  return move;
+}
+
+function randomMove(b) {
+  const open = b.map((v, i) => v ? -1 : i).filter(i => i >= 0);
+  return open[Math.floor(Math.random() * open.length)];
+}
+
+function play(i) {
+  if (over || board[i]) return;
+  board[i] = turn;
+  turn = turn === 'X' ? 'O' : 'X';
+  render();
+  if (!over && mode !== 'human' && turn === 'O') {
+    setTimeout(() => {
+      const m = mode === 'hard' ? bestMove(board.slice(), 'O') : randomMove(board);
+      if (m !== undefined && m >= 0) play(m);
+    }, 220);
+  }
+}
+
+function render() {
+  const result = winner(board);
+  over = !!result;
+
+  cells.forEach((c, i) => {
+    c.textContent = board[i];
+    c.className = 'cell' + (board[i] ? ' ' + board[i].toLowerCase() : '');
+    c.disabled = over || !!board[i];
+  });
+
+  if (!result) {
+    statusEl.innerHTML = (mode !== 'human' && turn === 'O')
+      ? 'Thinking…'
+      : '<b>' + turn + '</b> to move';
+    return;
+  }
+
+  result.line.forEach(i => cells[i].classList.add('win'));
+  score[result.player]++;
+  scoreEls[result.player].textContent = score[result.player];
+
+  statusEl.innerHTML = result.player === 'D'
+    ? "It's a draw"
+    : '<b>' + result.player + '</b> wins';
+
+  setTimeout(newGame, 1400);
+}
+
+function newGame() {
+  board = Array(9).fill('');
+  turn = 'X';
+  over = false;
+  render();
+}
+
+document.querySelectorAll('.modes button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    mode = btn.dataset.mode;
+    document.querySelectorAll('.modes button')
+      .forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    newGame();
+  });
+});
+
+document.getElementById('reset').addEventListener('click', () => {
+  score.X = score.O = score.D = 0;
+  for (const k in scoreEls) scoreEls[k].textContent = '0';
+  newGame();
+});
+
+newGame();
+</script>
+</body>
+</html>
